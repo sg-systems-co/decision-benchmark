@@ -145,12 +145,8 @@ class Build:
     """How often each recipe's turn key was taken by a kept case (ops.Turns)."""
     """Every draw, including those of a slot that stopped the build."""
 
-    @property
-    def redraws(self) -> Counter:
-        out: Counter = Counter()
-        for t in self.families.values():
-            out.update(t.causes)
-        return out
+    causes: Counter = field(default_factory=Counter)
+    """Each redrawn attempt once, by cause (a case of several families is tallied in each, so their sum overcounts)."""
 
     def planting_report(self) -> dict:
         attempts = self.attempts
@@ -168,7 +164,7 @@ class Build:
                            "overall_max_redraw": str(OVERALL_MAX_REDRAW), "slot_max_attempts": MAX_ATTEMPTS},
             "families": {k: v.export() for k, v in sorted(self.families.items())},
             "rules": {k: v.export() for k, v in sorted(self.rules.items())},
-            "causes": dict(sorted(self.redraws.items())),
+            "causes": dict(sorted(self.causes.items())),
         }
 
     def branch_report(self, gen: Generation) -> dict:
@@ -474,6 +470,8 @@ def _tally(build: Build, families: list[Template], planted: Planted, cause: str 
            rules: list[str] = (), extra: list[str] = ()) -> None:
     """Count an attempt for each family it uses (the drawn ones, and the family of each rule the slot plants) and each
     rule it plants: the slot's rules, the families' rules, and the rules the planted lines and buyer actions name."""
+    if cause is not None:
+        build.causes[cause] += 1
     names = [t.family for t in families] or ["clean_base"]
     names += [rule_families()[r].family for r in rules if r in rule_families()
               and rule_families()[r].family not in names]
@@ -507,6 +505,7 @@ def attempt_slot(gen: Generation, split: SplitSpec, cw: CompanyWorld, slot: Slot
         families = choose_families(slot, attempt, split.seed, gen, cw)
     except CannotPlant as e:
         build.families.setdefault("no family", _Tally()).add("no family fits", str(e))
+        build.causes["no family fits"] += 1
         return None, str(e), ["clean_base"]
     names = [t.family for t in families] or ["clean_base"]
     family_rules = [t.rule for t in families if t.rule]
