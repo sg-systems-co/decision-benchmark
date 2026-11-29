@@ -382,9 +382,23 @@ def add_bank_change_email(d: Draft) -> None:
 # -- duplicates (late: they copy the finished invoice) ------------------------------------------------------------
 
 
+def earliest_copy_day(d: Draft) -> date:
+    """The earliest date an earlier copy of the case's invoice can carry: an invoice in the case like any other, its
+    lines must read the same on its date. So it crosses no dated boundary before the invoice date (a rate or scope
+    change, a heading's start: planting limit 4) and starts no earlier than any planted rule's window."""
+    from ..spec import SPEC
+    from .scenario import last_boundary
+
+    gen = SPEC.generation
+    country, rules = d.cw.country, {r.id: r for r in gen.rules}
+    starts = [rules[u.rule].window(u.form, gen.windows[country])[0] for u in d.uses if u.rule in rules]
+    return max([last_boundary(gen, country, d.day), *starts])
+
+
 def _ledger_copy(d: Draft, number: str, tag: str, days_before: int) -> None:
     old = copy.deepcopy(d.invoice)
-    issued = max(d.day - timedelta(days=days_before), date.fromisoformat(d.po["po_date"]) if d.po else d.day)
+    issued = max(d.day - timedelta(days=days_before), date.fromisoformat(d.po["po_date"]) if d.po else d.day,
+                 min(earliest_copy_day(d), d.day))
     old.update(invoice_id=f"HIST-{d.built.case_id}-{tag}", invoice_number=number, issue_date=str(issued),
                due_date=str(issued + timedelta(days=30)))
     if old["einvoice"].get("uuid"):

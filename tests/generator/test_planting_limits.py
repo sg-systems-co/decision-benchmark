@@ -105,6 +105,31 @@ def test_limit_4_no_partly_exempt_headings_early():
                     assert inv.issue_date >= date(2025, 7, 1), g.built.case_id
 
 
+def test_history_copies_are_dated_like_the_invoice():
+    """A duplicate's earlier copy is an invoice in the case (review of B1-6): it crosses no dated boundary before the
+    invoice date and starts no earlier than any planted rule's window, so its lines read as the invoice's do (limits 3
+    and 4 above check its lines too, through invoices())."""
+    from decision_benchmark.task_sets.ap_invoices.generator.scenario import last_boundary
+    from decision_benchmark.task_sets.ap_invoices.spec import SPEC
+
+    gen = SPEC.generation
+    rules = {r.id: r for r in gen.rules}
+    copies = 0
+    for n in SIZES:
+        for g in built(n).cases:
+            inv, country = g.envelope.payload.invoice, g.envelope.country
+            for old in list(invoices(g))[1:]:
+                copies += 1
+                assert old.issue_date <= inv.issue_date, g.built.case_id
+                assert last_boundary(gen, country, old.issue_date) == last_boundary(gen, country, inv.issue_date), \
+                    (g.built.case_id, old.issue_date, inv.issue_date)
+                for rule in g.rules:
+                    if rule in rules:
+                        start = min(rules[rule].window(f, gen.windows[country])[0] for f in ("correct", "problem"))
+                        assert old.issue_date >= start, (g.built.case_id, rule, old.issue_date)
+    assert copies > 0
+
+
 def test_limit_6a_zone_from_records():
     """A zone comes from a master or a line fact stated in a document, never from an address."""
     for g in my_cases():
