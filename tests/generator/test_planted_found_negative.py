@@ -75,8 +75,15 @@ def test_db_generate_stops_with_the_error_and_still_writes_planting_json(wrong_d
 # -- (2) one compared field wrong redraws the case with that cause --------------------------------------------------
 
 
+def _first_index_and_case():
+    # The first tax-problem case whose key carries a stated fact, so every compared field can be perturbed.
+    cases = build_split(GEN, QUOTAS, TEST, primaries={PRIMARY}, limit=4, check=False).cases
+    return next((i, g) for i, g in enumerate(cases) if any(v.get("value") is not None for e in g.answer.facts or []
+                                                         for k, v in e.items() if k != "line_no"))
+
+
 def _first_case():
-    return build_split(GEN, QUOTAS, TEST, primaries={PRIMARY}, limit=1, check=False).cases[0]
+    return _first_index_and_case()[1]
 
 
 def _other(value):
@@ -135,7 +142,7 @@ def test_the_case_has_every_compared_field():
 
 @pytest.mark.parametrize(("field", "perturb", "cause"), CASES, ids=[c[0] for c in CASES])
 def test_one_wrong_field_redraws_the_case_with_its_cause(monkeypatch, tmp_path, field, perturb, cause):
-    original = _first_case()
+    index, original = _first_index_and_case()
     target = original.built.case_id
     seen = []
 
@@ -147,17 +154,18 @@ def test_one_wrong_field_redraws_the_case_with_its_cause(monkeypatch, tmp_path, 
         return p
 
     monkeypatch.setattr(build_mod, "planted_truth", perturbed)
-    b = build_split(GEN, QUOTAS, TEST, primaries={PRIMARY}, limit=1, check=False)
+    b = build_split(GEN, QUOTAS, TEST, primaries={PRIMARY}, limit=index + 1, check=False)
     assert seen == [field]                                       # only that field, only on the first draw
 
-    g = b.cases[0]
+    g = b.cases[index]
     assert g.built.case_id == target and g.built.attempt == 1    # redrawn; the second draw agrees
     assert not compare(g.built.planted, g.answer)
 
     path = tmp_path / "planting.json"
     path.write_text(json.dumps(b.planting_report()))             # as db-generate writes it
     report = json.loads(path.read_text())
-    assert (report["attempts"], report["redraws"], report["causes"]) == (2, 1, {cause: 1})
+    # The cases before it each pass on their first draw.
+    assert (report["attempts"], report["redraws"], report["causes"]) == (index + 2, 1, {cause: 1})
     family = report["families"][original.families[0]]
     assert family["causes"] == {cause: 1} and len(family["first_diffs"]) == 1
     rules = [r for r in report["rules"].values() if r["redraws"]]
