@@ -428,6 +428,50 @@ Choices made while building B1-4 that the plan didn't fix. None changes a rule o
   - a company that is itself exempt from e-invoicing (accepted);
   - ME-3's phase not shown before 1 Aug 2024 (planted only when a phase-unknown hand-over case falls before that date).
 
+## 8d. Built in B1-6 (hard cases), for review
+
+- **H1 scan-only.** The slot's case ships its invoice as a scan, a photo or a PDF only, in turn 4 / 3 / 3 in every 10 (decision 11). In B1 the case keeps its structured record internally (the engine reads it, evidence paths point into it, decision 7); the generator truth says `scan_only`, and B1-7's export withholds `invoice_json`.
+- **H3 missing information** (the Ambiguous slots given H3). The family `missing_information` has each country's recipe pick the fact in turn:
+  - Malaysia: a service period with a start but no end (MS-3); an education fee from 1 Jul 2025 without the provider's kind (MS-4); technical advice from abroad without where it was performed (WH-2).
+  - Malaysian party records: a supplier record without its e-invoicing phase gives ME-1 (family `missing_einvoice_phase`, from 1 Feb 2025); the buyer record without its own phase gives ME-3 (`phase_unknown`, a quarter of the Malaysian H3 slots).
+  - Singapore: staff medical costs or insurance without whether they're obligatory, a car without whether it's a motor car (SG-10); a partially exempt buyer's purchase without its attribution (SG-9); a technical fee from abroad without where the work was done (WH-5).
+  - **Null-fact check:** the fact is stated nowhere: not as a line fact, not in an invoice field, no text of the line, the notes or the case's emails reads back to it, and a party record exports it as null with its `*_known` flag false. Stating it ends the hand-over (re-running the engine).
+  - The engine's gold facts don't list a missing fact as null, and adding that would change every key, so the generator truth records it (`missing_facts`).
+- **H2 conflicting documents.** Each H2 case carries a precedence row. Its planter (`countries/*/planting.py` CONFLICTS; price in `generator/conflicts.py`) puts value A on the invoice, or in a supplier email for price, while the governing document holds B. It also records patches that would put A in the governing document. **Counterfactual check:** with the patches applied, the key (decision, line treatments and bases, findings, buyer actions) must change. A case where A leaves the rules open beside another problem (the engine's `UnsupportedCase`) counts as changed.
+
+| Row | The invoice says (A) | Governs (B) | Patch |
+| --- | --- | --- | --- |
+| supplier_registration | an SST / GST number (MY: the supplier registers from 1 Oct 2025; SG: not registered) | the supplier record on the date | registration from before the date |
+| group_relation (MY) | "group relief applies" on a group-relief service, taxed | the company's group structure (no relation) | the supplier in the group, within 5% |
+| exemption_certificate (MY) | "exempt under certificate no. …" on goods the certificate doesn't cover | the certificate in the policy pack | the goods added to it |
+| zone (MY) | a Langkawi ship-to address on PCA goods, taxed | the master's zone (never an address) | the line's delivery zone Langkawi |
+| contract_record (MY) | "fixed rent, no price review" (rental, K-4 window) | the tenancy record (with a review clause) | no review clause |
+| time_of_supply | the issue date only (MY: 8% service in Feb 2024 at 6%, invoiced Mar–May; SG: performed Dec 2023, invoiced Jan–Mar 2024 at 8%) | MY the service period on the invoice; SG the line's own service confirmation | the period or delivery date removed |
+| price | an email: the higher price was agreed | the PO with approved amendments | the invoiced price on the PO |
+| certificate_of_residence | "treaty resident, treaty rate applies" | the policy pack (no certificate) | a certificate of residence |
+| partial_exemption (SG) | nothing | the company record (partially exempt) | fully taxable |
+
+- **Allocation.** Rows are assigned after the rule floor and the boundaries, so each H2 slot gets a row it can carry. A row can carry its case on a line of its own if these match: the slot's types, supplier side and kind (new special suppliers: a landlord with a reviewable tenancy, a Singapore-resident payee without a certificate, and a Malaysian-resident payee without one for Singapore buyers), company kinds, dates, and a free line. An H2 slot no row fits passes its label to an unlabelled slot that one fits, first of the same country and type, then of the same country, then of another country and the same type, then of any. The band and each country's floor are re-checked.
+  - **Riding (review of B1-6).** Results are reported per country, so neither country takes less than 40% of a split's H2 cases (`conflict_country_floor`; the allocator fails loudly below it). The rule floor isn't lowered. Malaysian lines are the binding constraint (after the rule floor about a quarter are free in test), so a row can also ride on a line a rule of the slot already plants (`ride`). The line keeps its outcome and its count toward the rule's floor, and the riding case takes only what the ride names, not the row's own supplier, companies, dates or line. The governing record shows what decides the rule's line; the invoice says otherwise; the patch puts the invoice's version in the record.
+
+| Row | Rides on | The invoice says (A) | Patch |
+| --- | --- | --- | --- |
+| supplier_registration (MY) | MS-1, MG-1 problem forms | a not-yet-registered supplier: its number; a registered one: "registration pending" | registered from before / from after the date |
+| group_relation | MS-6 problem form (charged) | "group relief doesn't apply" | the supplier out of the group |
+| exemption_certificate | MG-4 problem form (charged) | "not covered by your certificate no. …" | the goods off the certificate |
+| zone | MG-2; MG-5, MS-7 | MG-2: a Langkawi ship-to; MG-5, MS-7: an address in the principal customs area | MG-2: delivery zone Langkawi; MG-5, MS-7: the line's zone and the supplier's master zone PCA |
+| contract_record | K-4, L-1 | "prices subject to the price review clause" | a review clause in the contract record |
+| time_of_supply (MY) | MS-3 (every variant) | the issue date only | the line's period and amounts paid or provided before the change removed |
+| certificate_of_residence | WH-1, WH-5 (only riding) | "treaty resident, treaty rate applies" | a certificate of residence |
+
+  - Riding on a correct form only where a real invoice says it: boilerplate price review (K-4, L-1) and an invoice missing the deciding date (MS-3). MS-6 and MG-4 ride only charged lines: an uncharged invoice denying the relief or the certificate would contradict itself.
+  - H2 per country (MY / SG): 2,000: 320 / 320; 500: 80 / 80; 300: 48 / 48 (before riding: 287 / 353, 52 / 108, 48 / 48). The floor holds for every seed (`tests/generator/test_slots.py` sweeps seeds 1–40 at each size); the lowest share is 44.4% at 500 and 50.0% at 2,000 and 300. Seed 23 at 2,000 doesn't allocate, since B1-5: P-18's problem form finds no slot with room in the rule floor, before any H2 row (a strict xfail in the sweep). Riding H2 cases: 73 of 640 (11.4%), 33 of 160 (20.6%), 6 of 96 (6.2%). Each type's hard share: 44–51% in train, 44–58% in test, 47–50% at 300.
+  - Per row, 2,000 / 500 / 300 (cap a quarter: 160 / 40 / 24): supplier_registration 110 / 31 / 16, time_of_supply 110 / 31 / 16, partial_exemption 110 / 30 / 15, group_relation 61 / 12 / 11, contract_record 60 / 11 / 10, exemption_certificate 60 / 12 / 10, zone 60 / 12 / 10, price 44 / 14 / 6, certificate_of_residence 25 / 7 / 2.
+  - Three fixes the shift brought out: a group supplier can't take MS-3 (`supplier_lacks` group: reg_3a; K-6 or the B2B order decides a builder's 2025-scope line first); SG-8's appearances alternate between buyers entitled to full credit and not (`appearance_turns`), so each meets every kind of import at the branch floor; a special supplier kind's suppliers are offered in turn, so each is used.
+  - Not on invalid invoices: supplier_registration (the supplier charges no tax, so no particular is checked), partial_exemption (an invalid invoice makes every Singapore line with GST SG-2, so the status decides no claim). time_of_supply takes no mixed case (on an invalid one its line would be SG-2 like the rest).
+  - Boundaries: those whose branch needs a type of slot are placed first; the ME-1 relaxation branch plants no line of its own (`line: false`) and can share a slot whose finding rule is ME-1 itself (`finding_rule`). Every seed from 1 to 40 at 500 cases allocates (before, about one in six failed at that boundary).
+- **Spans.** One enum or yes/no line fact in five that a recipe states goes into an email from the supplier about the invoice (`content/phrasebanks/emails.yaml`). The gold fact cites it by character span and quote; the acceptance check reads the span's text back to the value.
+
 ## 8a. Questions as raised
 
 1. **H2 definition.** H2 means the counterfactual key differs, and H2 is planted only from the precedence table in section 3.2a. *Recommended: yes; Sebastian approves the table.*

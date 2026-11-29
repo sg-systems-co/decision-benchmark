@@ -111,12 +111,32 @@ def test_hard_kinds_go_where_the_plan_says(n):
         if s["hard"] == H3:
             assert GEN.type(s["primary"]).handover                     # H3 only in Ambiguous slots
         if s["hard"] == H2:
-            assert s["country"] in rows[s["row"]].countries and s["primary"] in rows[s["row"]].types
+            row = rows[s["row"]].view(s["rides"])                     # riding: the ride's types
+            assert s["country"] in row.countries and s["primary"] in row.types
+            assert s["rides"] or rows[s["row"]].stands_alone
         else:
             assert s["row"] is None
     for name, share in r["hard"]["share_by_type"].items():
         if not GEN.type(name).handover:
             assert 30 <= float(share) <= 70, name                     # each type's hard share in 30-70%
+
+
+SWEEP = [(n, seed) for n in (2000, 500, 300) for seed in range(1, 41)]
+SWEEP_KNOWN = {(2000, 23): "rule floor: P-18's problem form finds no slot with room (since B1-5, before any H2 row)"}
+
+
+@pytest.mark.parametrize("n, seed", [pytest.param(n, s, marks=pytest.mark.xfail(
+    reason=SWEEP_KNOWN[(n, s)], raises=InfeasibleDemand, strict=True)) if (n, s) in SWEEP_KNOWN else (n, s)
+    for n, s in SWEEP])
+def test_every_seed_keeps_each_countrys_floor_of_conflicting_documents(n, seed):
+    # Review of B1-6: the 40% floor holds for every seed, not only the release seeds (a rebuild with another seed must
+    # not start failing on it); each type's band holds too (the allocator raises otherwise).
+    r = allocate(GEN, dict(SPEC.quotas), SplitSpec(name="sweep", n_cases=n, seed=seed)).report()
+    h2 = r["hard"][H2]
+    assert all(k * 100 >= 40 * h2 for k in r["hard"]["by_country"].values()), r["hard"]["by_country"]
+    for name, share in r["hard"]["share_by_type"].items():
+        if not GEN.type(name).handover:
+            assert 30 <= float(share) <= 70, name
 
 
 @pytest.mark.parametrize("n", SIZES)

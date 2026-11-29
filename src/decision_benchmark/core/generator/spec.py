@@ -38,6 +38,25 @@ class TwoProblems(Model):
     """Allowed (primary, secondary) pairs. The secondary's tier is always lower than the primary's."""
 
 
+class Ride(Model):
+    """How a precedence row's conflict sits on a line a rule already plants: the line stays the rule's (its outcome and
+    its count toward the rule's floor unchanged), and the row imposes only what is named here, not its own supplier,
+    companies, dates, needs or line."""
+
+    rules: tuple[str, ...]
+    """The rules whose line it rides on."""
+    forms: tuple[str, ...] = ("correct",)
+    """The forms of those rules it rides on."""
+    types: tuple[str, ...] = ()
+    """Exception types a riding case can have (empty: the row's)."""
+    supplier: dict[str, str] = {}
+    """Per country: the special supplier kind the riding case takes (absent: the case's own; the ridden rule's recipe
+    copes with it, the case's other rules must not lack anything it lacks)."""
+    companies: dict[str, tuple[str, ...]] = {}
+    windows: dict[str, tuple[date, date]] = {}
+    needs: tuple[str, ...] = ()
+
+
 class PrecedenceRow(Model):
     """A row of the precedence table: a fact where a governing document overrides what the main document says."""
 
@@ -45,6 +64,35 @@ class PrecedenceRow(Model):
     countries: tuple[str, ...]
     types: tuple[str, ...]
     """Exception types whose cases can carry this row."""
+    foreign: bool | None = None
+    """True: only foreign-supplier cases; False: only domestic ones (None: either)."""
+    supplier: dict[str, str] = {}
+    """Per country: the special supplier kind the row's case needs (absent: any)."""
+    companies: dict[str, tuple[str, ...]] = {}
+    """Per country: the company kinds that can carry it (absent: any but the reserved kinds)."""
+    windows: dict[str, tuple[date, date]] = {}
+    """Per country: the dates its case can take (absent: the country window)."""
+    needs: tuple[str, ...] = ()
+    """What the case's supplier must be able to do (as a rule's needs)."""
+    line: bool = True
+    """The row plants a line of its own (the case needs a line no rule takes)."""
+    unmixed: bool = False
+    """The row's case can't be a mixed one (e.g. its supplier charges no tax on any line)."""
+    ride: Ride | None = None
+    """How the row's conflict can sit on a rule's line instead (a slot that fits both plants the row on its own)."""
+    stands_alone: bool = True
+    """False: the row is planted only riding (a slot carrying a ridden rule takes it, its hard label moved from a
+    conflicting-documents slot of the same type and country)."""
+
+    def view(self, riding: bool) -> PrecedenceRow:
+        """The row as it constrains a case: riding, only what its ride names."""
+        if not riding:
+            return self
+        assert self.ride is not None
+        r = self.ride
+        return self.model_copy(update={"types": r.types or self.types, "supplier": r.supplier,
+                                       "companies": r.companies, "windows": r.windows, "needs": r.needs,
+                                       "line": False, "unmixed": False})
 
 
 class HardCases(Model):
@@ -62,6 +110,8 @@ class HardCases(Model):
     """No precedence row takes more than this fraction of a split's conflicting-documents cases."""
     type_hard_share_band: tuple[str, str]
     """Percent band each exception type's hard share stays in, for the types that take conflicting documents."""
+    conflict_country_floor: str = "0"
+    """Percent of a split's conflicting-documents cases each country that has precedence rows takes at least."""
     rows: tuple[PrecedenceRow, ...]
 
 
@@ -221,6 +271,10 @@ class Boundary(Model):
     companies: tuple[str, ...] = ()
     needs: tuple[str, ...] = ()
     """As a rule's (RuleSpec): the supplier kind, company kinds and supplier needs the branch line takes."""
+    line: bool = True
+    """The branch plants a line of its own (False: it changes the case, not a line, e.g. a document's form)."""
+    finding_rule: str = ""
+    """The rule whose finding the branch brings (``findings``): a slot whose only finding rule is that one can take it."""
     types: dict[str, tuple[str, ...]] = {}
     """Per side ('before', 'after'): a slot carrying the branch has one of these exception types (absent: any)."""
     exclude_types: dict[str, tuple[str, ...]] = {}
@@ -266,8 +320,8 @@ class Generation(Model):
     """How many suppliers of each special kind a split has (the largest tier that fits; default one)."""
     supplier_lacks: dict[str, tuple[str, ...]] = {}
     handover_companies: dict[str, str] = {}
-    """Reserved company kinds that take this share of their country's hand-over slots (a buyer whose own record leaves
-    a fact out, so its cases hand over: the families naming the kind plant them)."""
+    """Reserved company kinds that take this share of their country's missing-information (H3) slots (a buyer whose
+    own record leaves a fact out, so its cases hand over: the families naming the kind plant them)."""
     reserved_companies: tuple[str, ...] = ()
     """Company kinds that take only the cases whose rule appearances name them (a buyer most rules' recipes don't fit,
     e.g. one not registered for a tax the others are)."""
@@ -290,6 +344,10 @@ class Generation(Model):
         for row in self.hard_cases.rows:
             if not set(row.countries) <= set(self.countries) or not set(row.types) <= set(names):
                 raise ValueError(f"precedence row {row.id} names an unknown country or type")
+            if row.ride is not None and not set(row.ride.types) <= set(names):
+                raise ValueError(f"precedence row {row.id} rides on an unknown type")
+            if not row.stands_alone and row.ride is None:
+                raise ValueError(f"precedence row {row.id} neither stands alone nor rides")
         ids = [r.id for r in self.rules]
         if len(set(ids)) != len(ids) or set(ids) & set(self.not_counted):
             raise ValueError("a rule is listed twice")

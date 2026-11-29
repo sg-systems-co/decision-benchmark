@@ -43,6 +43,8 @@ class Slot:
     secondary: str | None = None
     hard: str | None = None
     row: str | None = None
+    rides: bool = False
+    """The row's conflict rides on a line one of its rules plants (PrecedenceRow.ride)."""
     foreign: bool = False
     lines: int = 1
     mixed: str | None = None
@@ -62,10 +64,16 @@ class Slot:
     def types(self) -> tuple[str, ...]:
         return (self.primary,) if self.secondary is None else (self.primary, self.secondary)
 
+    def ride_rules(self, row) -> list[str]:
+        """The slot's rules whose line the row can ride on (in a form it rides)."""
+        return [u.rule for u in self.rules if row.ride is not None and u.rule in row.ride.rules
+                and u.form in row.ride.forms]
+
     def export(self) -> dict:
         return {
             "case_index": self.case_index, "country": self.country, "primary": self.primary,
-            "secondary": self.secondary, "hard": self.hard, "row": self.row, "foreign": self.foreign,
+            "secondary": self.secondary, "hard": self.hard, "row": self.row, "rides": self.rides,
+            "foreign": self.foreign,
             "lines": self.lines, "mixed": self.mixed,
             "rules": [{"rule": u.rule, "form": u.form, "carrier": u.carrier} for u in self.rules],
             "window": [self.window[0].isoformat(), self.window[1].isoformat()] if self.window else None,
@@ -116,6 +124,8 @@ class Allocation:
                 "total": sum(hard.values()), H1: hard[H1], H2: hard[H2], H3: hard[H3],
                 "scan_only_cap": floor(sum(hard.values()) * as_fraction(gen.hard_cases.scan_only_cap_of_hard)),
                 "rows": dict(sorted(Counter(s.row for s in slots if s.row).items())),
+                "riding": dict(sorted(Counter(s.row for s in slots if s.row and s.rides).items())),
+                "by_country": {c: sum(1 for s in slots if s.hard == H2 and s.country == c) for c in gen.countries},
                 "row_cap": floor(hard[H2] * as_fraction(gen.hard_cases.conflict_row_cap)),
                 "share_by_type": {t: f"{Fraction(hard_by_type[t], n_by_type[t]) * 100:.2f}" if n_by_type[t] else None
                                   for t in names},
@@ -146,6 +156,7 @@ def allocate(gen: Generation, quotas: dict[str, object], split: SplitSpec) -> Al
     a.mixed()
     a.rule_floor()
     a.boundaries()
+    a.precedence_rows()
     a.order()
     return Allocation(split, a.slots, gen, quotas)
 
@@ -237,31 +248,46 @@ class _Allocator:
             for s in self._pick(pool, k, f"scan-only in {t}/{c}", "H1", t, c):
                 s.hard = H1
         # H2 over the cells with at least one compatible precedence row.
-        rows_for = {k: [r for r in hc.rows if k[1] in r.countries and k[0] in r.types] for k in self.cells}
-        conflict_cells = {k: v for k, v in self.cells.items() if rows_for[k] and not self.gen.type(k[0]).handover}
+        # H2 over every non-hand-over cell of a country with precedence rows; precedence_rows moves a label from a
+        # slot no row fits (its type, supplier or lines) to one a row fits.
+        conflict_cells = {k: v for k, v in self.cells.items() if not self.gen.type(k[0]).handover
+                          and any(k[1] in r.countries for r in hc.rows)}
         for (t, c), k in self._apportion_cells(conflict, conflict_cells).items():
             pool = [s for s in self.cells[(t, c)] if s.hard is None]
             for s in self._pick(pool, k, f"conflicting documents in {t}/{c}", "H2", t, c):
                 s.hard = H2
-        # Precedence rows: fewest options first, then the least used row, within the cap.
-        row_cap = floor(conflict * as_fraction(hc.conflict_row_cap))
-        used = Counter()
-        h2 = sorted((s for s in self.slots if s.hard == H2), key=lambda s: (len(rows_for[(s.primary, s.country)]), s.key))
-        for s in h2:
-            options = [r.id for r in rows_for[(s.primary, s.country)] if used[r.id] < row_cap]
-            if not options:
-                raise InfeasibleDemand(f"conflicting documents: no precedence row under the cap {row_cap} for "
-                                       f"{s.primary}/{s.country}")
-            choice = min(options, key=lambda r: (used[r], [x.id for x in hc.rows].index(r)))
-            s.row = choice
-            used[choice] += 1
-        # Band: each type that takes conflicting documents keeps its hard share inside the band.
+        self._check_band()
+
+    def _band_allows(self, give: str, take: str) -> bool:
+        """Moving a hard label from a slot of type ``give`` to one of type ``take`` keeps both inside the band."""
+        if give == take:
+            return True
+        lo, hi = (as_fraction(x) for x in self.gen.hard_cases.type_hard_share_band)
+
+        def share(t: str, delta: int) -> Fraction:
+            n_t = sum(len(v) for k, v in self.cells.items() if k[0] == t)
+            return Fraction((sum(1 for s in self.slots if s.primary == t and s.hard) + delta) * 100, n_t)
+
+        return share(give, -1) >= lo and share(take, 1) <= hi
+
+    def _check_band(self) -> None:
+        """Each type that takes conflicting documents keeps its hard share inside the band, and each country its floor
+        of the conflicting-documents cases."""
+        hc = self.gen.hard_cases
         lo, hi = (as_fraction(x) for x in hc.type_hard_share_band)
-        for t in {k[0] for k in conflict_cells}:
+        for t in {k[0] for k in self.cells if not self.gen.type(k[0]).handover
+                  and any(k[1] in r.countries for r in hc.rows)}:
             n_t = sum(len(v) for k, v in self.cells.items() if k[0] == t)
             h_t = sum(1 for s in self.slots if s.primary == t and s.hard)
             if n_t and not lo <= Fraction(h_t * 100, n_t) <= hi:
                 raise InfeasibleDemand(f"hard share of {t} is {h_t}/{n_t}, outside {lo}-{hi}%")
+        # Each country with precedence rows keeps its floor of the conflicting-documents cases.
+        h2 = [s for s in self.slots if s.hard == H2]
+        floor_ = as_fraction(hc.conflict_country_floor)
+        for c in {c for r in hc.rows for c in r.countries}:
+            n_c = sum(1 for s in h2 if s.country == c)
+            if h2 and Fraction(n_c * 100, len(h2)) < floor_:
+                raise InfeasibleDemand(f"conflicting documents: {c} takes {n_c} of {len(h2)}, below {floor_}%")
 
     def _apportion_cells(self, total: int, cells: dict) -> dict:
         weights = {f"{t}|{c}": len(v) for (t, c), v in cells.items()}
@@ -546,7 +572,8 @@ class _Allocator:
         if tier.per_side == 0:
             return
         taken: set[int] = set()
-        for b in self.gen.boundaries:
+        # The boundaries whose branch needs a type of slot first, so the others don't take the few that fit.
+        for b in sorted(self.gen.boundaries, key=lambda b: not b.types):
             lo, hi = self.gen.windows[b.country]
             sides = {
                 "before": (max(lo, b.day - timedelta(days=tier.days)), b.day - timedelta(days=1)),
@@ -557,7 +584,8 @@ class _Allocator:
                     raise InfeasibleDemand(f"boundary {b.country} {b.day}: no {side} days inside the window")
                 pool = [s for s in self.slots if s.country == b.country and s.key not in taken
                         and not any(u.form in self._rule(u.rule).alone for u in s.rules)
-                        and not (s.mixed == "lines" and s.lines - sum(u.carrier == "line" for u in s.rules) < 2)
+                        and not (s.mixed == "lines" and s.lines - sum(
+                            u.carrier == "line" or self._rule(u.rule).takes_line for u in s.rules) < 1 + b.line)
                         and max(window[0], s.window[0]) <= min(window[1], s.window[1])
                         and (side == "before" or s.window[0] <= b.day)      # the after side starts on the day
                         and (not b.branch or self._takes_branch(s, b, side))]
@@ -581,11 +609,11 @@ class _Allocator:
             return False
         if set(b.exclude_types.get(side, ())) & set(s.types()):
             return False
-        if side in b.findings and any(u.carrier == "finding" for u in s.rules):
+        if side in b.findings and any(u.carrier == "finding" and u.rule != b.finding_rule for u in s.rules):
             return False                  # one finding per code: the branch's would hide the slot's
         used = self._tax(s) + (s.mixed == "split") + sum(
             1 for u in s.rules if u.carrier == "line" or self._rule(u.rule).takes_line)
-        if s.lines - used < 1:
+        if b.line and s.lines - used < 1:
             return False
         if b.supplier and s.supplier and b.supplier != s.supplier:
             return False
@@ -603,6 +631,125 @@ class _Allocator:
         if b.supplier and any(self._rule(u.rule).domestic for u in s.rules) and s.foreign:
             return False
         return not s.foreign
+
+    # 4d. precedence rows for the conflicting-documents cases
+    def precedence_rows(self) -> None:
+        """Each H2 slot takes a precedence row it can carry (country, type, supplier side and kind, company kinds,
+        dates, a free line, or a rule's line it can ride on): fewest options first, then the least used row, within the
+        cap per row."""
+        hc = self.gen.hard_cases
+        h2 = [s for s in self.slots if s.hard == H2]
+        row_cap = floor(len(h2) * as_fraction(hc.conflict_row_cap))
+        used: Counter = Counter()
+
+        def rows_for(s: Slot) -> list:
+            return [r for r in hc.rows if used[r.id] < row_cap and self._row_mode(s, r) is not None]
+
+        # Rows planted only riding: a slot carrying a ridden rule takes the row, its H2 label moved from a domestic H2
+        # slot of the same type and country (which keeps its counts exact), one no other row fits where there is one.
+        for row in hc.rows:
+            if row.stands_alone:
+                continue
+            for s in self._shuffled([s for s in self.slots if s.hard is None and s.ride_rules(row)], "rides", row.id):
+                if used[row.id] >= row_cap or self._row_mode(s, row) is None:
+                    continue
+                donors = [x for x in sorted(h2, key=lambda x: x.key) if x.row is None and x.country == s.country
+                          and x.primary == s.primary and not x.foreign]
+                donor = min(donors, key=lambda x: len(rows_for(x)) > 0, default=None)
+                if donor is None:
+                    continue
+                donor.hard, s.hard = None, H2
+                h2 = [x for x in h2 if x is not donor] + [s]
+                self._take_row(s, row)
+                used[row.id] += 1
+        # The others: fewest fitting rows first, then the least used row. A slot no row fits under the cap (its lines
+        # all taken, no rule line to ride on) passes its H2 label to an unlabelled slot that one fits: of the same
+        # country and type, else of the same country, else of another country and the same type, else of any (the hard
+        # total is exact; each type's hard share stays in the band, checked below; each country keeps its floor).
+        rest = sorted((s for s in h2 if s.row is None), key=lambda s: (len(rows_for(s)), s.key))
+        for s in rest:
+            fits = rows_for(s)
+            if not fits:
+                pool = self._shuffled([x for x in self.slots if x.hard is None and x.row is None
+                                       and not self.gen.type(x.primary).handover], "h2-swap", s.key)
+                # The same country first (the same type before another), then the other country (keeping the band).
+                pool.sort(key=lambda x: (x.country != s.country, x.primary != s.primary))
+                swap = next((x for x in pool if rows_for(x) and self._band_allows(s.primary, x.primary)), None)
+                if swap is None:
+                    raise InfeasibleDemand(f"conflicting documents: no precedence row under the cap {row_cap} fits "
+                                           f"{s.primary}/{s.country}")
+                s.hard, swap.hard, s = None, H2, swap
+                fits = rows_for(s)
+            row = min(fits, key=lambda r: (used[r.id], [x.id for x in hc.rows].index(r.id)))
+            self._take_row(s, row)
+            used[row.id] += 1
+        self._check_band()
+
+    def _take_row(self, s: Slot, row) -> None:
+        """The slot carries the row (riding or on its own): its supplier kind, company kinds and dates narrowed to the
+        row's."""
+        mode = self._row_mode(s, row)
+        assert mode is not None
+        s.row, s.rides = row.id, mode == "ride"
+        view = row.view(s.rides)
+        kind = view.supplier.get(s.country, "")
+        s.supplier = s.supplier or kind
+        kinds = view.companies.get(s.country)
+        if kinds:
+            s.companies = tuple(sorted(set(kinds) & set(s.companies or kinds)))
+        lo, hi = view.windows.get(s.country, self.gen.windows[s.country])
+        assert s.window is not None
+        s.window = (max(lo, s.window[0]), min(hi, s.window[1]))
+
+    def _row_mode(self, s: Slot, row) -> str | None:
+        """How the slot can carry the row: 'own' (with a line of its own, or none when the row plants none), 'ride' (on
+        a line one of its rules plants), or None."""
+        if s.country not in row.countries or (row.foreign is not None and s.foreign != row.foreign):
+            return None
+        if row.stands_alone and self._row_fits(s, row, riding=False):
+            return "own"
+        if row.ride is not None and s.ride_rules(row) and self._row_fits(s, row, riding=True):
+            return "ride"
+        return None
+
+    def _row_fits(self, s: Slot, row, riding: bool) -> bool:
+        view = row.view(riding)
+        if not set(s.types()) <= set(view.types):
+            return False
+        if view.line and any(self._rule(u.rule).whole_case for u in s.rules):
+            return False                  # a rule deciding every line would decide the row's line too
+        if view.unmixed and s.mixed is not None:
+            return False
+        if not riding and any(u.form in self._rule(u.rule).alone for u in s.rules):
+            return False                  # a rule that plants alone (its branch's own supplier) shares with no row
+        kind = view.supplier.get(s.country, "")
+        if kind and s.supplier and s.supplier != kind:
+            return False
+        # What the case's supplier must do: riding, the ridden rules' recipes cope with the ride's supplier.
+        ridden = set(s.ride_rules(row)) if riding else set()
+        needs = set(view.needs).union(*(self._rule(u.rule).needs for u in s.rules if u.rule not in ridden))
+        boundary = next((b for b in self.gen.boundaries if s.boundary and b.country == s.country
+                         and b.day == s.boundary[0] and b.branch == s.branch), None)
+        if boundary is not None:
+            needs |= set(boundary.needs)
+        if (kind or s.supplier) and needs & set(self.gen.supplier_lacks.get(kind or s.supplier, ())):
+            return False
+        if self.gen.needs_clash(needs):
+            return False
+        kinds = set(view.companies.get(s.country, ()))
+        if s.companies is not None and set(s.companies) <= set(self.gen.reserved_companies):
+            return False                  # a reserved company's case takes only what names its kind
+        if kinds and s.companies is not None and not kinds & set(s.companies):
+            return False
+        lo, hi = view.windows.get(s.country, self.gen.windows[s.country])
+        assert s.window is not None
+        if max(lo, s.window[0]) > min(hi, s.window[1]):
+            return False
+        if view.line:
+            used = self._tax(s) + (s.mixed is not None) + (s.boundary is not None) + sum(
+                1 for u in s.rules if u.carrier == "line" or self._rule(u.rule).takes_line or self._rule(u.rule).foreign)
+            return s.lines - used >= 1
+        return True
 
     # 5. final order
     def order(self) -> None:
