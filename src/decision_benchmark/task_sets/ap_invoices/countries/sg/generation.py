@@ -140,8 +140,8 @@ class SingaporeGeneration:
             raise CannotPlant(f"no hand-over recipe {kind}")
         planting.unconfirmed_treaty(d, line)
 
-    def plant_conflict(self, d, line: int | None, row: str) -> None:
-        planting.plant_conflict(d, line, row)
+    def plant_conflict(self, d, line: int | None, row: str, rides: list[str]) -> None:
+        planting.plant_conflict(d, line, row, rides)
 
     def plant_split(self, d, line: int) -> None:
         raise CannotPlant("no Singapore split cases (the §5-b splits are Malaysian)")

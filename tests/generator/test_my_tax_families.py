@@ -163,7 +163,9 @@ def test_slots_keep_one_supplier_kind_and_a_common_date(n):
         kinds = {rules[u["rule"]].supplier for u in s["rules"]} - {""}
         assert len(kinds) <= 1 and (not kinds or s["supplier"] in kinds)
         lacks = set(GEN.supplier_lacks.get(s["supplier"] or "", ()))
-        assert not lacks & set().union(*(rules[u["rule"]].needs for u in s["rules"]))
+        row = next((r for r in GEN.hard_cases.rows if r.id == s["row"]), None)
+        ridden = set(row.ride.rules) if s["rides"] else set()      # a ride's supplier the ridden recipe copes with
+        assert not lacks & set().union(*(rules[u["rule"]].needs for u in s["rules"] if u["rule"] not in ridden))
         lo, hi = (date.fromisoformat(x) for x in s["window"])
         assert lo <= hi
         for u in s["rules"]:

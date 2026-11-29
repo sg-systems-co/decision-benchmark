@@ -31,19 +31,24 @@ hard_cases:
   missing_share_of_handover: '2/3'
   conflict_row_cap: '1/4'
   type_hard_share_band: ['30', '70']
+  # Review of B1-6: results are reported per country, so neither takes less than 40% of a split's conflicting-documents
+  # cases (the allocator fails loudly otherwise; the Malaysian rows ride on rule lines to get there, ride below).
+  conflict_country_floor: '40'
   # B1 plan §3.2a. Each row: the invoice states A, the governing document states B, the key follows B (B1-6: the
   # pack's conflict planter, countries/*/conflicts.py; generator/hard.py checks that A in the governing document changes
   # the key). Per row: the types, supplier side and kind, company kinds and dates its case needs (allocator
-  # precedence_rows), and whether it plants a line of its own.
+  # precedence_rows), and whether it plants a line of its own. ride: the rules whose line the row's conflict can sit on
+  # instead (review of B1-6: neither country below 40% of the H2 cases): the line stays the rule's and counts toward its
+  # floor, and the riding case takes only the ride's own supplier, companies and dates; stands_alone false: only riding.
   rows:
-  - {id: supplier_registration, countries: [MY, SG], types: &plain [clean, price_mismatch, quantity_mismatch, duplicate, not_received, no_po_or_above_limit, bank_change], foreign: false, supplier: {MY: late_registrant, SG: sg_unregistered}, windows: {MY: ['2024-01-02', '2025-09-30']}, line: false, unmixed: true}
-  - {id: group_relation, countries: [MY], types: &h2types [clean, tax_problem, price_mismatch, quantity_mismatch, invalid_invoice, duplicate, not_received, no_po_or_above_limit, bank_change], foreign: false, companies: {MY: [it, fin, builder, plain]}, needs: [service, outside_group]}
-  - {id: exemption_certificate, countries: [MY], types: *h2types, foreign: false, companies: {MY: [builder, it, msme, fin, new_sme, plain]}, needs: [goods]}
-  - {id: zone, countries: [MY], types: *h2types, foreign: false, needs: [goods], rides_on: [MG-2]}
-  - {id: contract_record, countries: [MY], types: *h2types, foreign: false, supplier: {MY: landlord}, companies: {MY: [it, fin, builder, plain]}, windows: {MY: ['2025-07-01', '2026-06-30']}}
-  - {id: time_of_supply, countries: [MY, SG], types: [clean, price_mismatch, invalid_invoice, duplicate, bank_change], foreign: false, windows: {MY: ['2024-03-01', '2024-05-31'], SG: ['2024-01-01', '2024-03-31']}, needs: [service, gst], unmixed: true}
+  - {id: supplier_registration, countries: [MY, SG], types: &plain [clean, price_mismatch, quantity_mismatch, duplicate, not_received, no_po_or_above_limit, bank_change], foreign: false, supplier: {MY: late_registrant, SG: sg_unregistered}, windows: {MY: ['2024-01-02', '2025-09-30']}, line: false, unmixed: true, ride: {rules: [MS-1, MG-1], forms: [problem], types: &h2types [clean, tax_problem, price_mismatch, quantity_mismatch, invalid_invoice, duplicate, not_received, no_po_or_above_limit, bank_change]}}
+  - {id: group_relation, countries: [MY], types: *h2types, foreign: false, companies: {MY: [it, fin, builder, plain]}, needs: [service, outside_group], ride: {rules: [MS-6], forms: [correct, problem]}}
+  - {id: exemption_certificate, countries: [MY], types: *h2types, foreign: false, companies: {MY: [builder, it, msme, fin, new_sme, plain]}, needs: [goods], ride: {rules: [MG-4], forms: [correct, problem]}}
+  - {id: zone, countries: [MY], types: *h2types, foreign: false, needs: [goods], ride: {rules: [MG-5, MS-7, MG-2]}}
+  - {id: contract_record, countries: [MY], types: *h2types, foreign: false, supplier: {MY: landlord}, companies: {MY: [it, fin, builder, plain]}, windows: {MY: ['2025-07-01', '2026-06-30']}, ride: {rules: [K-4, L-1], forms: [correct, problem]}}
+  - {id: time_of_supply, countries: [MY, SG], types: [clean, price_mismatch, invalid_invoice, duplicate, bank_change], foreign: false, windows: {MY: ['2024-03-01', '2024-05-31'], SG: ['2024-01-01', '2024-03-31']}, needs: [service, gst], unmixed: true, ride: {rules: [MS-3], forms: [correct, problem], types: *h2types}}
   - {id: price, countries: [MY, SG], types: [price_mismatch], line: false}
-  - {id: certificate_of_residence, countries: [MY, SG], types: *plain, foreign: true, supplier: {MY: foreign_sg_nocert, SG: sg_foreign_my_nocert}, line: false, rides_on: [WH-1, WH-5]}
+  - {id: certificate_of_residence, countries: [MY, SG], types: *plain, foreign: true, supplier: {MY: foreign_sg_nocert, SG: sg_foreign_my_nocert}, line: false, stands_alone: false, ride: {rules: [WH-1, WH-5], forms: [correct, problem], supplier: {MY: foreign_sg_nocert, SG: sg_foreign_my_nocert}}}
   - {id: partial_exemption, countries: [SG], types: [clean, tax_problem, price_mismatch, quantity_mismatch, duplicate, not_received, no_po_or_above_limit, bank_change], companies: {SG: [partial]}, needs: [gst]}
 
 # B1 plan §3.3: at least 12% mixed (240 / 60 / 36), a third of them Malaysian §5-b split cases (80 / 20 / 12).
@@ -93,7 +98,7 @@ supplier_lacks:
   government: [not_public_scope, b2b, reg_3a, outside_group]
   local_authority: [not_public_scope, b2b, reg_3a, outside_group]
   sg_unregistered: [gst]
-  group: [b2b, outside_group]
+  group: [b2b, outside_group, reg_3a]
   late_registrant: [service, goods, b2b]
   landlord: [goods, b2b, reg_3a]
   k4_landlord: [b2b, reg_3a]

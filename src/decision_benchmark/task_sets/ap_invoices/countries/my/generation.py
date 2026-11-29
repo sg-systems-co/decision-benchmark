@@ -239,8 +239,8 @@ class MalaysiaGeneration:
             raise CannotPlant(f"no Malaysian hand-over recipe {kind}")
         planting.missing_information(d, line)
 
-    def plant_conflict(self, d, line: int | None, row: str) -> None:
-        planting.plant_conflict(d, line, row)
+    def plant_conflict(self, d, line: int | None, row: str, rides: list[str]) -> None:
+        planting.plant_conflict(d, line, row, rides)
 
     def plant_split(self, d, line: int) -> None:
         planting.plant_split(d, line)
@@ -254,7 +254,12 @@ class MalaysiaGeneration:
     def suppliers_for(self, cw, kind: str, needs: set[str], foreign: bool, day: date,
                       turns=None) -> list[dict] | None:
         if kind:
-            return [cw.supplier(sid) for sid in cw.special[kind]]
+            ids = cw.special[kind]
+            if turns is not None and len(ids) > 1:
+                # In turn over the split, so each supplier of the kind is used (review of B1-4: a rule's cases don't
+                # all come with one name, address and bank account).
+                return [cw.supplier(turns.take(f"special {kind}", list(ids)))]
+            return [cw.supplier(sid) for sid in ids]
         special = lambda k: [cw.supplier(sid) for sid in cw.special.get(k, [])]   # noqa: E731
         alone = "shared" not in needs        # one rule planted: a pool only its branch needs may be offered
         if foreign:

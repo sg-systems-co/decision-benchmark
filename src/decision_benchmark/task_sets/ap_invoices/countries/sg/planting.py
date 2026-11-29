@@ -693,9 +693,10 @@ def _note(d, row: str, **values) -> str:
     return text
 
 
-def plant_conflict(d, n: int | None, row: str) -> None:
-    """Plant the precedence row's conflict on line n (None: a row that plants no line of its own). Records what the
-    invoice says and the patches that put it in the governing document (generator/hard.py check_conflict)."""
+def plant_conflict(d, n: int | None, row: str, rides: list[str]) -> None:
+    """Plant the precedence row's conflict on line n (None: riding on WH-5's line, or a row that plants no line of
+    its own). Records what the invoice says and the patches that put it in the governing document (generator/hard.py
+    check_conflict)."""
     SG_CONFLICTS[row](d, n)
 
 

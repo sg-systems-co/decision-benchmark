@@ -111,7 +111,9 @@ def test_hard_kinds_go_where_the_plan_says(n):
         if s["hard"] == H3:
             assert GEN.type(s["primary"]).handover                     # H3 only in Ambiguous slots
         if s["hard"] == H2:
-            assert s["country"] in rows[s["row"]].countries and s["primary"] in rows[s["row"]].types
+            row = rows[s["row"]].view(s["rides"])                     # riding: the ride's types
+            assert s["country"] in row.countries and s["primary"] in row.types
+            assert s["rides"] or rows[s["row"]].stands_alone
         else:
             assert s["row"] is None
     for name, share in r["hard"]["share_by_type"].items():

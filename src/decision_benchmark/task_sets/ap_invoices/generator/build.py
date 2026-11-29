@@ -342,6 +342,11 @@ def planted_hard_kinds() -> set[str]:
     return {t.hard for ts in templates().values() for t in ts if t.hard}
 
 
+def _row(gen: Generation, slot: Slot):
+    """The slot's precedence row as it constrains the case (riding: only what its ride names)."""
+    return next(r for r in gen.hard_cases.rows if r.id == slot.row).view(slot.rides)
+
+
 def family_fits(gen: Generation, t: Template, slot: Slot, cw: CompanyWorld) -> bool:
     """A drawn family's rule can join the slot: its problem form on the slot's dates, supplier and company."""
     if t.foreign is not None and t.foreign != slot.foreign:
@@ -375,14 +380,16 @@ def family_fits(gen: Generation, t: Template, slot: Slot, cw: CompanyWorld) -> b
         return False
     if r.whole_case and slot.mixed:
         return False                   # it decides every line, so the case can't be a mixed one
-    if r.whole_case and slot.row and next(x for x in gen.hard_cases.rows if x.id == slot.row).line:
+    if r.whole_case and slot.row and _row(gen, slot).line:
         return False                   # nor carry a precedence row's own line
     if slot.lines < r.min_lines.get(PROBLEM, 1):
         return False
     if r.supplier and slot.supplier and r.supplier != slot.supplier:
         return False
     kind = slot.supplier or r.supplier
-    needs = set(r.needs).union(*(_rules(gen)[u.rule].needs for u in slot.rules if u.rule in _rules(gen)))
+    ridden = set(slot.ride_rules(_row(gen, slot))) if slot.rides else set()
+    needs = set(r.needs).union(*(_rules(gen)[u.rule].needs for u in slot.rules if u.rule in _rules(gen)
+                                 and u.rule not in ridden))
     boundary = _branch(gen, slot)
     if boundary is not None:
         needs |= set(boundary.needs)           # the dated branch line the slot carries
@@ -528,7 +535,7 @@ def attempt_slot(gen: Generation, split: SplitSpec, cw: CompanyWorld, slot: Slot
     needs |= {x for t in families for x in t.needs}
     if slot.row:
         # A precedence row's case: what its supplier must do (a supplier offered in turn must do it too).
-        needs |= set(next(r for r in gen.hard_cases.rows if r.id == slot.row).needs)
+        needs |= set(_row(gen, slot).needs)
     turns = Turns(build.turns, attempt)
     try:
         window = _window(gen, slot, [(rules[x], PROBLEM) for x in family_rules])
@@ -565,19 +572,18 @@ def attempt_slot(gen: Generation, split: SplitSpec, cw: CompanyWorld, slot: Slot
             g.plant_split(d, free[0])
             taken.add(free[0])
         if slot.hard == H2 and slot.row and g.plants_rules:
-            row = next(r for r in gen.hard_cases.rows if r.id == slot.row)
-            line = None
+            row = _row(gen, slot)
+            line = None                                   # None: no line of its own (riding, or a line-less row)
             if row.line:
                 free = [k for k in range(1, len(d.invoice["lines"]) + 1)
                         if k not in taken and not (family_rules and k == 1)]
                 if slot.mixed == "lines":
                     free = free[:-1]                       # the last free line is the mixing line's (_mix)
-                if not free and not row.rides_on:
+                if not free:
                     raise CannotPlant(f"no free line for the {row.id} conflict")
-                line = free[0] if free else None          # None: it rides on a planted line (rides_on)
-                if line is not None:
-                    taken.add(line)
-            g.plant_conflict(d, line, row.id)
+                line = free[0]
+                taken.add(line)
+            g.plant_conflict(d, line, row.id, slot.ride_rules(row) if slot.rides else [])
         if g.plants_rules:
             g.finish_case(d)
         if slot.mixed == "lines" and g.plants_rules:          # before the families' ops, which scale amounts
@@ -598,6 +604,9 @@ def attempt_slot(gen: Generation, split: SplitSpec, cw: CompanyWorld, slot: Slot
         return None, f"cannot plant: {e}", names
     if slot.hard == H2 and g.plants_rules and d.conflict is None:
         raise PlantingFailed(f"slot {slot.case_index}: the {slot.row} conflict recorded no patch")
+    if slot.hard == H2 and d.conflict is not None:
+        # Riding: the rules whose line the conflict sits on (their line keeps its outcome and its floor count).
+        d.conflict["rides"] = slot.ride_rules(_row(gen, slot)) if slot.rides else []
     types = [slot.primary] + ([slot.secondary] if slot.secondary else [])
     built.planted = planted_truth(built, families, d)
     built.case |= {"exception_types": [] if slot.primary == "clean" else types,

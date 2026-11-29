@@ -38,6 +38,25 @@ class TwoProblems(Model):
     """Allowed (primary, secondary) pairs. The secondary's tier is always lower than the primary's."""
 
 
+class Ride(Model):
+    """How a precedence row's conflict sits on a line a rule already plants: the line stays the rule's (its outcome and
+    its count toward the rule's floor unchanged), and the row imposes only what is named here, not its own supplier,
+    companies, dates, needs or line."""
+
+    rules: tuple[str, ...]
+    """The rules whose line it rides on."""
+    forms: tuple[str, ...] = ("correct",)
+    """The forms of those rules it rides on."""
+    types: tuple[str, ...] = ()
+    """Exception types a riding case can have (empty: the row's)."""
+    supplier: dict[str, str] = {}
+    """Per country: the special supplier kind the riding case takes (absent: the case's own; the ridden rule's recipe
+    copes with it, the case's other rules must not lack anything it lacks)."""
+    companies: dict[str, tuple[str, ...]] = {}
+    windows: dict[str, tuple[date, date]] = {}
+    needs: tuple[str, ...] = ()
+
+
 class PrecedenceRow(Model):
     """A row of the precedence table: a fact where a governing document overrides what the main document says."""
 
@@ -59,10 +78,21 @@ class PrecedenceRow(Model):
     """The row plants a line of its own (the case needs a line no rule takes)."""
     unmixed: bool = False
     """The row's case can't be a mixed one (e.g. its supplier charges no tax on any line)."""
-    rides_on: tuple[str, ...] = ()
-    """Rules whose line the row's conflict can use instead of a line of its own (with ``line`` false, only such a line:
-    a slot carrying one takes the row, its hard label moved from a conflicting-documents slot of the same type and
-    country)."""
+    ride: Ride | None = None
+    """How the row's conflict can sit on a rule's line instead (a slot that fits both plants the row on its own)."""
+    stands_alone: bool = True
+    """False: the row is planted only riding (a slot carrying a ridden rule takes it, its hard label moved from a
+    conflicting-documents slot of the same type and country)."""
+
+    def view(self, riding: bool) -> PrecedenceRow:
+        """The row as it constrains a case: riding, only what its ride names."""
+        if not riding:
+            return self
+        assert self.ride is not None
+        r = self.ride
+        return self.model_copy(update={"types": r.types or self.types, "supplier": r.supplier,
+                                       "companies": r.companies, "windows": r.windows, "needs": r.needs,
+                                       "line": False, "unmixed": False})
 
 
 class HardCases(Model):
@@ -80,6 +110,8 @@ class HardCases(Model):
     """No precedence row takes more than this fraction of a split's conflicting-documents cases."""
     type_hard_share_band: tuple[str, str]
     """Percent band each exception type's hard share stays in, for the types that take conflicting documents."""
+    conflict_country_floor: str = "0"
+    """Percent of a split's conflicting-documents cases each country that has precedence rows takes at least."""
     rows: tuple[PrecedenceRow, ...]
 
 
@@ -312,6 +344,10 @@ class Generation(Model):
         for row in self.hard_cases.rows:
             if not set(row.countries) <= set(self.countries) or not set(row.types) <= set(names):
                 raise ValueError(f"precedence row {row.id} names an unknown country or type")
+            if row.ride is not None and not set(row.ride.types) <= set(names):
+                raise ValueError(f"precedence row {row.id} rides on an unknown type")
+            if not row.stands_alone and row.ride is None:
+                raise ValueError(f"precedence row {row.id} neither stands alone nor rides")
         ids = [r.id for r in self.rules]
         if len(set(ids)) != len(ids) or set(ids) & set(self.not_counted):
             raise ValueError("a rule is listed twice")

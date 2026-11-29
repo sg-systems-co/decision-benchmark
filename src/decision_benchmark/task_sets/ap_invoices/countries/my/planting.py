@@ -1986,10 +1986,23 @@ def _riding(d, ok) -> int:
     raise CannotPlant("no free line, and no planted line the conflict can ride on")
 
 
-def plant_conflict(d, n: int | None, row: str) -> None:
-    """Plant the precedence row's conflict on line n (None: a row that plants no line of its own). Records what the
-    invoice says and the patches that put it in the governing document (generator/hard.py check_conflict)."""
-    CONFLICTS[row](d, n)
+def plant_conflict(d, n: int | None, row: str, rides: list[str]) -> None:
+    """Plant the precedence row's conflict on line n (None: riding, or a row that plants no line of its own). Records
+    what the invoice says and the patches that put it in the governing document (generator/hard.py check_conflict).
+    rides: riding, the rules whose planted line it sits on (the line keeps its outcome and its count)."""
+    if rides and row in RIDES:
+        RIDES[row](d, _ridden(d, rides))
+    else:
+        CONFLICTS[row](d, n)
+
+
+def _ridden(d, rules: list[str]) -> int:
+    """The planted line the first of the ridden rules decides."""
+    for rule in rules:
+        for m, (_, _, basis) in enumerate(d.built.planted.lines, 1):
+            if basis == rule:
+                return m
+    raise CannotPlant(f"no planted line of {rules} to ride on")
 
 
 def _c_supplier_registration(d, n) -> None:
@@ -2015,10 +2028,7 @@ def _c_group_relation(d, n) -> None:
     cats = [c for c in GROUP_RELIEF if item_of(c) not in provided(d)]
     if not cats:
         raise CannotPlant("group_relation: the company provides every group-relief item")
-    if n is None:
-        n = _riding(d, lambda c, t, b: c in cats and (t, b) == (T.SST_CORRECT.value, "MS-2"))
-    else:
-        taxed(d, n, d.r.choice(cats), "MS-2")
+    taxed(d, n, d.r.choice(cats), "MS-2")
     says = _note(d, "group_relation")
     cid, gid = d.cw.company_id, f"{d.built.case['supplier_id']}-{d.cw.company_id}-group"
     holder = f"{cid}-holding"
@@ -2043,14 +2053,10 @@ def _c_exemption_certificate(d, n) -> None:
     cats = [c for c in goods_on(d) if c not in covered and profile(c).schedule_c_eligible]
     if not cats:
         raise CannotPlant("exemption_certificate: no eligible goods outside the certificate on the day")
-    if n is None:
-        n = _riding(d, lambda x, t, b: x in cats and (t, b) == (T.SST_CORRECT.value, "MG-2"))
-        c = d.line(n)["category"]
-    else:
-        c = d.r.choice(cats)
-        rate = TAX_CLASS_RATE[goods_class(c, d.day)]
-        d.set_line(n, c, rate, goods_ext(rate))
-        d.expect(n, T.SST_CORRECT.value, "MG-2")
+    c = d.r.choice(cats)
+    rate = TAX_CLASS_RATE[goods_class(c, d.day)]
+    d.set_line(n, c, rate, goods_ext(rate))
+    d.expect(n, T.SST_CORRECT.value, "MG-2")
     says = _note(d, "exemption_certificate", number=certs[i]["number"])
     d.conflict = {"row": "exemption_certificate", "says": says, "patches": [
         {"target": "company", "path": f"policy_pack.exemption_certificates[{i}].categories", "op": "append",
@@ -2123,6 +2129,87 @@ def _c_certificate_of_residence(d, n) -> None:
          "value": {"certificate_id": f"COR-H2-{d.built.case_id}", "supplier_id": sid, "country": "SG",
                    "valid_from": "2020-01-01", "valid_to": None}}]}
 
+
+# Riding (generation.yaml ride): the conflict sits on line m, which a rule already decides; the governing record shows
+# what decides it, the invoice says otherwise.
+
+def _r_time_of_supply(d, m) -> None:
+    """MS-3's line: the time of supply its stated period or payment before the change fixes (reg 3A), the invoice
+    giving only its issue date."""
+    d.conflict = {"row": "time_of_supply", "says": f"issue date {d.day.isoformat()}", "patches": [
+        {"target": "invoice", "path": f"lines[{m - 1}].facts.{name}", "op": "delete"}
+        for name in ("service_period_start", "service_period_end", "amount_paid_before_change",
+                     "value_provided_before_change")]}
+
+
+def _r_group_relation(d, m) -> None:
+    """MS-6's line: the company record shows the supplier in its group, the invoice says group relief doesn't
+    apply."""
+    says = _note(d, "group_relation_ride")
+    d.conflict = {"row": "group_relation", "says": says, "patches": [
+        {"target": "supplier", "path": "tax_facts.group_company_id", "value": None}]}
+
+
+def _r_exemption_certificate(d, m) -> None:
+    """MG-4's line: the company's certificate covers the goods, the invoice says it doesn't."""
+    c = d.line(m)["category"]
+    certs = (d.cw.company.get("policy_pack") or {}).get("exemption_certificates", [])
+    holding = [(i, k) for i, k in enumerate(certs) if c in k["categories"]]
+    if not holding:
+        raise CannotPlant(f"MG-4's {c} is on no certificate")
+    says = _note(d, "exemption_certificate_ride", number=certs[holding[0][0]]["number"])
+    d.conflict = {"row": "exemption_certificate", "says": says, "patches": [
+        {"target": "company", "path": f"policy_pack.exemption_certificates[{i}].categories[{k['categories'].index(c)}]",
+         "op": "delete"} for i, k in holding]}
+
+
+def _r_contract_record(d, m) -> None:
+    """K-4's or L-1's line: the contract record shows no price-review clause, the invoice says the price is
+    reviewable."""
+    sid = d.built.case["supplier_id"]
+    ks = [k for k in d.cw.contracts if k["supplier_id"] == sid]
+    if not ks:
+        raise CannotPlant(f"no contract with {sid}")
+    says = _note(d, "contract_record_ride", signed=f"{date.fromisoformat(ks[0]['signed_on']):%-d %B %Y}")
+    d.conflict = {"row": "contract_record", "says": says, "patches": [
+        {"target": f"contract:{k['contract_id']}", "path": "has_price_review_clause", "value": True} for k in ks]}
+
+
+def _r_zone(d, m) -> None:
+    """MG-2's line: as on a line of its own (the invoice ships to Langkawi, the master zone governs). MG-5's or MS-7's
+    line: the supplier master or the line's zone fact names the area that exempts it, the invoice gives an address in
+    the principal customs area (a zone is never read off an address)."""
+    if d.built.planted.lines[m - 1][2] == "MG-2":
+        _c_zone(d, None)
+        return
+    says = _note(d, "zone_ride")
+    facts = ("delivery_zone",) if d.built.planted.lines[m - 1][2] == "MG-5" else ("recipient_zone", "service_site_zone")
+    d.conflict = {"row": "zone", "says": says, "patches": [
+        {"target": "supplier", "path": "tax_facts.zone", "value": None}] + [
+        {"target": "invoice", "path": f"lines[{m - 1}].facts.{name}",
+         "value": {"value": "pca", "evidence": [{"doc_id": d.invoice["invoice_id"], "path": "notes[0]"}]}}
+        for name in facts]}
+
+
+def _r_supplier_registration(d, m) -> None:
+    """MS-1's or MG-1's charged line (problem form): from a supplier not yet registered, as on its own (the invoice
+    prints the number the record gives only from a later date); from a registered one, the invoice says its
+    registration is pending, the supplier record shows it registered on the day."""
+    if d.supplier_kind == "late_registrant" and not registered(d.supplier, "service", d.day):
+        _c_supplier_registration(d, None)
+        return
+    regs = d.supplier.get("tax_registrations", [])
+    later = (d.day + timedelta(days=d.r.randint(20, 90))).isoformat()
+    says = _note(d, "supplier_registration_ride")
+    d.conflict = {"row": "supplier_registration", "says": says, "patches": [
+        {"target": "supplier", "path": f"tax_registrations[{i}].valid_from", "value": later}
+        for i, x in enumerate(regs) if x["scheme"] == "MY_SST"]}
+
+
+RIDES = {"supplier_registration": _r_supplier_registration, "time_of_supply": _r_time_of_supply, "zone": _r_zone,
+         "group_relation": _r_group_relation, "exemption_certificate": _r_exemption_certificate,
+         "contract_record": _r_contract_record}
+"""Riding planters (certificate_of_residence plants no line, so its own planter serves riding)."""
 
 CONFLICTS = {"supplier_registration": _c_supplier_registration, "group_relation": _c_group_relation,
              "exemption_certificate": _c_exemption_certificate, "zone": _c_zone, "contract_record": _c_contract_record,

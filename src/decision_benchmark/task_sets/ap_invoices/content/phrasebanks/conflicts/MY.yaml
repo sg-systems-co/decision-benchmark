@@ -17,6 +17,22 @@ conflicts:
   contract_record:
   - "Rent under our fixed-price tenancy agreement signed {signed}, with no price review clause"
   - "Fixed rent for the full term of the agreement signed {signed}; no price review"
+  # Riding (generation.yaml ride): the governing record shows what decides the rule's line, the invoice denies it.
+  supplier_registration_ride:
+  - "SST registration pending; our registration number will follow"
+  - "We are not yet registered for SST (application in progress)"
+  group_relation_ride:
+  - "Group relief does not apply: we are not a related company"
+  - "Not an intra-group supply; group relief is not applicable"
+  exemption_certificate_ride:
+  - "These goods are not covered by your sales tax exemption certificate no. {number}"
+  - "Your exemption certificate no. {number} does not extend to these goods"
+  zone_ride:
+  - "Deliver to: No. 8, Jalan Perusahaan 2, Kawasan Perindustrian Batu Caves, 68100 Batu Caves, Selangor"
+  - "Supplied from and to: Lot 3, Jalan Kemajuan, Seksyen 13, 46200 Petaling Jaya, Selangor"
+  contract_record_ride:
+  - "Prices under the agreement signed {signed} are subject to its price review clause"
+  - "Agreement signed {signed}: rates reviewable under the price review clause"
   certificate_of_residence:
   - "We are resident in {country} for tax purposes; the treaty rate applies"
   - "Treaty resident of {country}: please withhold at the treaty rate"

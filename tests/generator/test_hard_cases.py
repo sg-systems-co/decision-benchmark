@@ -54,6 +54,35 @@ def test_every_conflicting_documents_case_changes_its_key_with_the_invoices_valu
 
 
 @pytest.mark.parametrize("n", sorted(HARD))
+def test_neither_country_takes_less_than_40_percent_of_the_conflicting_documents_cases(n):
+    # Review of B1-6: results are reported per country (generation.yaml conflict_country_floor).
+    countries = Counter(g.envelope.country for g in built(n).cases if g.hard == "H2")
+    assert as_fraction(GEN.hard_cases.conflict_country_floor) == 40
+    assert set(countries) == {"MY", "SG"}
+    for c, k in countries.items():
+        assert Fraction(k * 100, HARD[n]["H2"]) >= 40, (c, k)
+    assert built(n).allocation.report()["hard"]["by_country"] == dict(countries)
+
+
+@pytest.mark.parametrize("n", sorted(HARD))
+def test_a_riding_conflict_leaves_the_rules_line_to_the_rule(n):
+    # The conflict sits on a line one of the slot's rules plants; the key still gives that rule (as the line's basis or
+    # a buyer action's), so the line counts toward the rule's floor.
+    rows = {r.id: r for r in GEN.hard_cases.rows}
+    riding = [g for g in built(n).cases if g.hard == "H2" and g.conflict["rides"]]
+    assert riding
+    for g in riding:
+        ride = rows[g.row].ride
+        assert ride is not None and set(g.conflict["rides"]) <= set(ride.rules), g.built.case_id
+        decided = {t.basis for t in g.answer.tax_lines} | {a.basis for a in g.answer.buyer_actions}
+        assert decided & set(g.conflict["rides"]), (g.built.case_id, g.conflict["rides"], decided)
+        assert set(g.conflict["rides"]) <= set(g.rules), g.built.case_id
+    for g in built(n).cases:
+        if g.hard == "H2" and not rows[g.row].stands_alone:
+            assert g.conflict["rides"], g.built.case_id              # a ride-only row is never planted on its own
+
+
+@pytest.mark.parametrize("n", sorted(HARD))
 def test_every_missing_information_case_hands_over_on_a_fact_stated_nowhere(n):
     cases = [g for g in built(n).cases if g.hard == "H3"]
     assert cases and all(g.envelope.payload.exception_types == ["ambiguous"] for g in cases)

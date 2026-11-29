@@ -38,6 +38,13 @@ Engine: 0.10.5. Rules as of: 2026-11-27.
 - The supplier record states the facts that fix the phase (`einvoice`: turnover band, turnover basis, commencement date, the date turnover reached RM1m) instead of a phase start date; the unused free-text `turnover_band` is gone. Three supplier kinds are added for the exempt persons (foreign diplomatic office, individual not conducting business, international organisation). A statutory body or local authority is exempt for supplies before 1 Jul 2025 and, after that, for statutory fees and charges only (the line fact `statutory_fee_amount`).
 - A validated e-invoice now settles ME-1 before the supplier's phase is looked at, so an unknown phase no longer hands over an invoice that has one; an unknown phase hands over only from 1 Feb 2025, when it can decide.
 
+### Generator B1-6 review: conflicting documents per country
+
+- Neither country takes less than 40% of a split's conflicting-documents (H2) cases (`hard_cases.conflict_country_floor`; the allocator fails loudly below it). H2 per country (MY / SG): 310 / 330 in train, 76 / 84 in test (was 52 / 108), 48 / 48 in 300 cases; over 40 random seeds at 500 Malaysia takes 41.9-50.0%.
+- The rule floor is unchanged. Precedence rows also ride on a line a rule of the slot already plants (`ride`): the line keeps its outcome and its floor count, the governing record shows what decides it, the invoice says otherwise. Malaysia: supplier_registration on MS-1 / MG-1 problem forms, group_relation on MS-6, exemption_certificate on MG-4, zone on MG-5 and MS-7 (besides MG-2), contract_record on K-4 and L-1, time_of_supply on MS-3; certificate_of_residence only riding (WH-1, WH-5). Riding H2 cases: 12.0% / 23.8% / 7.3% of H2 (train / test / 300). Every H2 case passes the counterfactual check.
+- Fixes the shift brought out: a group supplier doesn't take MS-3 (K-6 or the B2B order decided a builder's 2025-scope line first); SG-8 alternates between buyers entitled to full credit and not, so each meets every kind of import at the branch floor; a special supplier kind's suppliers are offered in turn. Every rule and branch floor holds; redraws 1 / 0 / 0. No answer key changes (engine untouched).
+- Generic: `PrecedenceRow.ride` (rules, forms, types and the riding case's own supplier, companies, windows, needs) and `stands_alone` replace `rides_on`; `Slot.rides`; `report/slots.json` gives H2 by country and riding per row.
+
 ### Generator B1-6: hard cases
 
 - **H1 scan-only:** the invoice ships as a scan, a photo or a PDF only (4 / 3 / 3 in every 10). The generator truth says `scan_only`; B1-7's export withholds the structured record.
@@ -46,7 +53,7 @@ Engine: 0.10.5. Rules as of: 2026-11-27.
 - **Spans:** one in five enum or yes/no line facts a recipe states is said in an email from the supplier, cited by character span and quote; the acceptance check reads spans back.
 - **New committed text:** conflict statements (`content/phrasebanks/conflicts/`) and the fact email's framing (`content/phrasebanks/emails.yaml`).
 - **New special suppliers:** a landlord with a reviewable tenancy, and treaty-resident payees without a certificate of residence, one for each country.
-- **Generic additions:** precedence rows' supplier, companies, windows, needs, line, `rides_on` and `unmixed`; a template's `hard`; `Draft.conflict` and `Draft.missing`; `generator/hard.py` (both checks). No answer key changes (engine untouched).
+- **Generic additions:** precedence rows' supplier, companies, windows, needs, line and `unmixed`; a template's `hard`; `Draft.conflict` and `Draft.missing`; `generator/hard.py` (both checks). No answer key changes (engine untouched).
 
 ### Generator B1-5, review of the fixes (engine 0.10.5)
 
