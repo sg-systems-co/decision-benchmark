@@ -663,17 +663,17 @@ class _Allocator:
                 self._take_row(s, row)
                 used[row.id] += 1
         # The others: fewest fitting rows first, then the least used row. A slot no row fits under the cap (its lines
-        # all taken, no rule line to ride on) passes its H2 label to an unlabelled slot that one fits: of the same type
-        # where one is free (in the same country first), else of another type (the hard total is exact; each type's
-        # hard share stays in the band, checked below).
+        # all taken, no rule line to ride on) passes its H2 label to an unlabelled slot that one fits: of the same
+        # country and type, else of the same country, else of another country and the same type, else of any (the hard
+        # total is exact; each type's hard share stays in the band, checked below; each country keeps its floor).
         rest = sorted((s for s in h2 if s.row is None), key=lambda s: (len(rows_for(s)), s.key))
         for s in rest:
             fits = rows_for(s)
             if not fits:
                 pool = self._shuffled([x for x in self.slots if x.hard is None and x.row is None
                                        and not self.gen.type(x.primary).handover], "h2-swap", s.key)
-                # The same type first (the same country before another), then other types (keeping the band).
-                pool.sort(key=lambda x: (x.primary != s.primary, x.country != s.country))
+                # The same country first (the same type before another), then the other country (keeping the band).
+                pool.sort(key=lambda x: (x.country != s.country, x.primary != s.primary))
                 swap = next((x for x in pool if rows_for(x) and self._band_allows(s.primary, x.primary)), None)
                 if swap is None:
                     raise InfeasibleDemand(f"conflicting documents: no precedence row under the cap {row_cap} fits "

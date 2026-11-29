@@ -42,8 +42,8 @@ hard_cases:
   # floor, and the riding case takes only the ride's own supplier, companies and dates; stands_alone false: only riding.
   rows:
   - {id: supplier_registration, countries: [MY, SG], types: &plain [clean, price_mismatch, quantity_mismatch, duplicate, not_received, no_po_or_above_limit, bank_change], foreign: false, supplier: {MY: late_registrant, SG: sg_unregistered}, windows: {MY: ['2024-01-02', '2025-09-30']}, line: false, unmixed: true, ride: {rules: [MS-1, MG-1], forms: [problem], types: &h2types [clean, tax_problem, price_mismatch, quantity_mismatch, invalid_invoice, duplicate, not_received, no_po_or_above_limit, bank_change]}}
-  - {id: group_relation, countries: [MY], types: *h2types, foreign: false, companies: {MY: [it, fin, builder, plain]}, needs: [service, outside_group], ride: {rules: [MS-6], forms: [correct, problem]}}
-  - {id: exemption_certificate, countries: [MY], types: *h2types, foreign: false, companies: {MY: [builder, it, msme, fin, new_sme, plain]}, needs: [goods], ride: {rules: [MG-4], forms: [correct, problem]}}
+  - {id: group_relation, countries: [MY], types: *h2types, foreign: false, companies: {MY: [it, fin, builder, plain]}, needs: [service, outside_group], ride: {rules: [MS-6], forms: [problem]}}
+  - {id: exemption_certificate, countries: [MY], types: *h2types, foreign: false, companies: {MY: [builder, it, msme, fin, new_sme, plain]}, needs: [goods], ride: {rules: [MG-4], forms: [problem]}}
   - {id: zone, countries: [MY], types: *h2types, foreign: false, needs: [goods], ride: {rules: [MG-5, MS-7, MG-2]}}
   - {id: contract_record, countries: [MY], types: *h2types, foreign: false, supplier: {MY: landlord}, companies: {MY: [it, fin, builder, plain]}, windows: {MY: ['2025-07-01', '2026-06-30']}, ride: {rules: [K-4, L-1], forms: [correct, problem]}}
   - {id: time_of_supply, countries: [MY, SG], types: [clean, price_mismatch, invalid_invoice, duplicate, bank_change], foreign: false, windows: {MY: ['2024-03-01', '2024-05-31'], SG: ['2024-01-01', '2024-03-31']}, needs: [service, gst], unmixed: true, ride: {rules: [MS-3], forms: [correct, problem], types: *h2types}}
