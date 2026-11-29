@@ -419,6 +419,15 @@ class _Allocator:
             return min([len(cands)] + [sum(s.foreign == side for s in cands) for side in sides])
 
         demands.sort(key=lambda d: (room(d[0], d[1]), d[1] != PROBLEM, -d[2], share[(d[0].id, d[1])], d[0].id))
+        # Problem forms that no other problem-form line can join in a slot: a fresh one-line slot fits them without
+        # waste, so the problem forms that can pair leave those slots to them while any of their appearances remain.
+        lone = {r.id for r, f, _ in demands if f == PROBLEM and r.carrier == "line" and not any(
+            f2 == PROBLEM and r2.carrier == "line" and r2.id != r.id and self._can_share(r, f, r2, f2)
+            for r2, f2, _ in demands)}
+        lone_left = Counter()
+        for r, f, k in demands:
+            if f == PROBLEM and r.id in lone:
+                lone_left[r.country] += k
         for base, form, k in demands:
             candidates = self._candidates(base, form)
             for i in range(k):
@@ -446,7 +455,12 @@ class _Allocator:
                 elif form == PROBLEM:
                     # Best fit: the slot with the least problem room that still fits (a second problem where one
                     # can pair, a one-line slot for a rule that pairs with nothing), so no room is wasted.
-                    s = min(pool, key=lambda s: (free_problem[s.key], s.lines, rank[s.key]))
+                    def kept(s: Slot) -> bool:
+                        return (base.id not in lone and lone_left[s.country] > 0 and s.lines == 1
+                                and problems[s.key] == 0)
+                    s = min(pool, key=lambda s: (kept(s), free_problem[s.key], s.lines, rank[s.key]))
+                    if base.id in lone:
+                        lone_left[s.country] -= 1
                 else:
                     s = max(pool, key=lambda s: (self._free(s, rule, form, free_lines, free_problem, free_finding,
                                                             free_action), -rank[s.key]))

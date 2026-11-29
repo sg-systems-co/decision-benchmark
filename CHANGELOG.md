@@ -38,6 +38,11 @@ Engine: 0.10.5. Rules as of: 2026-11-27.
 - The supplier record states the facts that fix the phase (`einvoice`: turnover band, turnover basis, commencement date, the date turnover reached RM1m) instead of a phase start date; the unused free-text `turnover_band` is gone. Three supplier kinds are added for the exempt persons (foreign diplomatic office, individual not conducting business, international organisation). A statutory body or local authority is exempt for supplies before 1 Jul 2025 and, after that, for statutory fees and charges only (the line fact `statutory_fee_amount`).
 - A validated e-invoice now settles ME-1 before the supplier's phase is looked at, so an unknown phase no longer hands over an invoice that has one; an unknown phase hands over only from 1 Feb 2025, when it can decide.
 
+### Generator B1-7: export and full build
+
+- The rule floor allocates for every seed: a problem form that no other problem-form line can join keeps the fresh one-line tax slots, and the problem forms that can pair take them only once none of its appearances remain. Seed 23 at 2,000 cases failed before (P-18 one problem line short since B1-5); the 40-seed sweep at 2,000, 500 and 300 now passes with no known failures.
+- `report/planting.json`: `causes` counts each redrawn attempt once. It summed the per-family tallies, so a case of two families counted twice.
+
 ### Generator B1-6 review: conflicting documents per country
 
 - Neither country takes less than 40% of a split's conflicting-documents (H2) cases (`hard_cases.conflict_country_floor`; the allocator fails loudly below it). H2 per country (MY / SG): 320 / 320 in train, 80 / 80 in test (was 52 / 108), 48 / 48 in 300 cases. A test sweeps seeds 1-40 at each size: the lowest share is 44.4% (one seed at 2,000 doesn't allocate since B1-5, a P-18 rule-floor gap, marked as a strict xfail). An H2 label no row can carry moves to a slot of the same country first (the same type before another), then of the other country, as plan §8d says.
